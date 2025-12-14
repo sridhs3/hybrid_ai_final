@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TransE Interactive Demo</title>
+    
+    <!-- 1. External Libraries -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- 2. Styles for Animations & Scrollbars -->
+    <style>
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        .animate-spin-slow { animation: spin 8s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        
+        body { margin: 0; overflow: hidden; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans selection:bg-indigo-100 h-screen flex flex-col">
+
+    <div id="root" class="h-full flex flex-col"></div>
+
+    <!-- 3. THE APP CODE -->
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useMemo } = React;
+
+        // --- Lucide Icons (Mocking the library import) ---
+        // We define these here so the main App component remains clean "as is"
+        const Play = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><polygon points="5 3 19 12 5 21 5 3"/></svg>;
+        const Pause = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>;
+        const RefreshCw = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>;
+        const Target = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>;
+        const Shield = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>;
+        const Anchor = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><circle cx="12" cy="5" r="3"/><line x1="12" y1="22" x2="12" y2="8"/><path d="M5 12H2a10 10 0 0 0 20 0h-3"/></svg>;
+        const Database = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>;
+        const BarChart3 = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>;
+        const Info = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>;
+        const XCircle = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>;
+        const CheckCircle2 = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>;
+
+        // --- Main Application ---
+        const App = () => {
+            // Configuration
+            const width = 1000; 
+            const height = 700;
+            const friction = 0.90;
+            const linkStrength = 0.02; // Weaker pull to prevent clumping
+
+            // Data
+            const initialRelationsConfig = [
+                { id: 0, label: 'CAPITAL_OF', color: '#F59E0B', dx: 0, dy: -60, validTail: 'Country', validHead: 'City' }, 
+                { id: 1, label: 'LOCATED_IN', color: '#8B5CF6', dx: 60, dy: 60, validTail: 'Continent', validHead: 'Country' }, 
+            ];
+
+            const initialNodesConfig = [
+                { id: 'paris', label: 'Paris', type: 'City', x: 150, y: 150, vx: 0, vy: 0 },
+                { id: 'france', label: 'France', type: 'Country', x: 150, y: 300, vx: 0, vy: 0 },
+                { id: 'berlin', label: 'Berlin', type: 'City', x: 300, y: 500, vx: 0, vy: 0 },
+                { id: 'germany', label: 'Germany', type: 'Country', x: 350, y: 600, vx: 0, vy: 0 },
+                { id: 'london', label: 'London', type: 'City', x: 100, y: 550, vx: 0, vy: 0 },
+                { id: 'uk', label: 'UK', type: 'Country', x: 150, y: 650, vx: 0, vy: 0 },
+                { id: 'beijing', label: 'Beijing', type: 'City', x: 700, y: 150, vx: 0, vy: 0 },
+                { id: 'china', label: 'China', type: 'Country', x: 800, y: 200, vx: 0, vy: 0 },
+                { id: 'tokyo', label: 'Tokyo', type: 'City', x: 850, y: 300, vx: 0, vy: 0 },
+                { id: 'japan', label: 'Japan', type: 'Country', x: 850, y: 400, vx: 0, vy: 0 },
+                { id: 'europe', label: 'Europe', type: 'Continent', x: 450, y: 350, vx: 0, vy: 0 },
+                { id: 'asia', label: 'Asia', type: 'Continent', x: 750, y: 500, vx: 0, vy: 0 },
+                { id: 'mars', label: 'Mars', type: 'Planet', x: 500, y: 100, vx: 0, vy: 0 },
+                { id: 'moon', label: 'Moon', type: 'Planet', x: 600, y: 80, vx: 0, vy: 0 },
+                // JOIE Anchors (Draggable)
+                { id: 'C_City', label: 'Concept: City', type: 'Concept', x: 200, y: 50, isAnchor: true, vx: 0, vy: 0 },
+                { id: 'C_Country', label: 'Concept: Country', type: 'Concept', x: 500, y: 650, isAnchor: true, vx: 0, vy: 0 },
+                { id: 'C_Continent', label: 'Concept: Continent', type: 'Concept', x: 850, y: 50, isAnchor: true, vx: 0, vy: 0 },
+            ];
+
+            const triples = [
+                { h: 'paris', r: 0, t: 'france' },
+                { h: 'london', r: 0, t: 'uk' },
+                { h: 'berlin', r: 0, t: 'germany' },
+                { h: 'beijing', r: 0, t: 'china' },
+                { h: 'tokyo', r: 0, t: 'japan' },
+                { h: 'france', r: 1, t: 'europe' },
+                { h: 'germany', r: 1, t: 'europe' },
+                { h: 'uk', r: 1, t: 'europe' },
+                { h: 'china', r: 1, t: 'asia' },
+                { h: 'japan', r: 1, t: 'asia' },
+            ];
+
+            const ontologyLinks = [
+                { i: 'paris', c: 'C_City' }, { i: 'london', c: 'C_City' }, { i: 'berlin', c: 'C_City' }, 
+                { i: 'beijing', c: 'C_City' }, { i: 'tokyo', c: 'C_City' },
+                { i: 'france', c: 'C_Country' }, { i: 'uk', c: 'C_Country' }, { i: 'germany', c: 'C_Country' }, 
+                { i: 'china', c: 'C_Country' }, { i: 'japan', c: 'C_Country' },
+                { i: 'europe', c: 'C_Continent' }, { i: 'asia', c: 'C_Continent' },
+            ];
+
+            // State
+            const [isPlaying, setIsPlaying] = useState(false);
+            const [mode, setMode] = useState('training'); 
+            const [useJOIE, setUseJOIE] = useState(false);
+            const [useFilter, setUseFilter] = useState(false);
+            const [epoch, setEpoch] = useState(0);
+            const [selectedNodeId, setSelectedNodeId] = useState(null);
+            const [selectedRelId, setSelectedRelId] = useState(0); 
+            const [showLearning, setShowLearning] = useState(true);
+
+            const [nodes, setNodes] = useState(initialNodesConfig);
+            const [relVectors, setRelVectors] = useState(initialRelationsConfig);
+            
+            // Dragging State
+            const [draggingId, setDraggingId] = useState(null);
+            const svgRef = useRef(null);
+            const draggingIdRef = useRef(null); 
+
+            const requestRef = useRef();
+            const nodesRef = useRef(initialNodesConfig);
+            const relsRef = useRef(initialRelationsConfig);
+
+            useEffect(() => {
+                nodesRef.current = nodes;
+                relsRef.current = relVectors;
+                draggingIdRef.current = draggingId;
+            }, [nodes, relVectors, draggingId]);
+
+            const handleMouseDown = (e, nodeId) => {
+                e.stopPropagation();
+                setDraggingId(nodeId);
+                const n = nodes.find(node => node.id === nodeId);
+                if (!n.isAnchor && n.type !== 'Concept') {
+                    setSelectedNodeId(nodeId);
+                    if(mode !== 'inference') setMode('inference');
+                }
+            };
+
+            const handleMouseMove = (e) => {
+                if (draggingId && svgRef.current) {
+                    const CTM = svgRef.current.getScreenCTM();
+                    const x = (e.clientX - CTM.e) / CTM.a;
+                    const y = (e.clientY - CTM.f) / CTM.d;
+                    const updatedNodes = nodes.map(n => {
+                        if (n.id === draggingId) return { ...n, x, y, vx: 0, vy: 0 };
+                        return n;
+                    });
+                    setNodes(updatedNodes);
+                }
+            };
+
+            const handleMouseUp = () => setDraggingId(null);
+
+            const updatePhysics = () => {
+                const currentNodes = nodesRef.current.map(n => ({...n}));
+                const currentRels = relsRef.current.map(r => ({...r}));
+                const currentDragId = draggingIdRef.current;
+
+                triples.forEach(triple => {
+                    const h = currentNodes.find(n => n.id === triple.h);
+                    const t = currentNodes.find(n => n.id === triple.t);
+                    const r = currentRels[triple.r];
+                    if (h && t && r) {
+                        const predX = h.x + r.dx;
+                        const predY = h.y + r.dy;
+                        const errX = predX - t.x;
+                        const errY = predY - t.y;
+                        const nodeLR = 0.01; 
+                        if (!h.isAnchor && h.id !== currentDragId) { h.vx -= errX * nodeLR; h.vy -= errY * nodeLR; }
+                        if (!t.isAnchor && t.id !== currentDragId) { t.vx += errX * nodeLR; t.vy += errY * nodeLR; }
+                        const relLR = 0.005;
+                        r.dx -= errX * relLR; r.dy -= errY * relLR;
+                    }
+                });
+
+                if (useJOIE) {
+                    ontologyLinks.forEach(link => {
+                        const instance = currentNodes.find(n => n.id === link.i);
+                        const concept = currentNodes.find(n => n.id === link.c);
+                        if (instance && concept) {
+                            const dx = concept.x - instance.x;
+                            const dy = concept.y - instance.y;
+                            if (instance.id !== currentDragId) {
+                                instance.vx += dx * linkStrength;
+                                instance.vy += dy * linkStrength;
+                            }
+                        }
+                    });
+                }
+
+                for (let i = 0; i < currentNodes.length; i++) {
+                    for (let j = i + 1; j < currentNodes.length; j++) {
+                        const n1 = currentNodes[i];
+                        const n2 = currentNodes[j];
+                        const dx = n1.x - n2.x;
+                        const dy = n1.y - n2.y;
+                        const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+                        const repulsionRadius = 100; 
+                        if (dist < repulsionRadius) {
+                            const force = (repulsionRadius - dist) * 0.10; 
+                            if (!n1.isAnchor && n1.id !== currentDragId) { n1.vx += (dx/dist) * force; n1.vy += (dy/dist) * force; }
+                            if (!n2.isAnchor && n2.id !== currentDragId) { n2.vx -= (dx/dist) * force; n2.vy -= (dy/dist) * force; }
+                        }
+                    }
+                }
+
+                currentNodes.forEach(n => {
+                    if (n.id !== currentDragId && !n.isAnchor) {
+                        n.x += n.vx; n.y += n.vy;
+                        n.vx *= friction; n.vy *= friction;
+                        if (n.x < 50) n.x = 50; if (n.x > width-50) n.x = width-50;
+                        if (n.y < 50) n.y = 50; if (n.y > height-50) n.y = height-50;
+                    }
+                });
+
+                setNodes(currentNodes);
+                setRelVectors(currentRels);
+                setEpoch(e => e + 1);
+                if (isPlaying) requestRef.current = requestAnimationFrame(updatePhysics);
+            };
+
+            useEffect(() => {
+                if (isPlaying) requestRef.current = requestAnimationFrame(updatePhysics);
+                else cancelAnimationFrame(requestRef.current);
+                return () => cancelAnimationFrame(requestRef.current);
+            }, [isPlaying, useJOIE]);
+
+            const handleReset = () => {
+                const randomized = initialNodesConfig.map(n => ({
+                    ...n,
+                    x: n.isAnchor ? n.x : Math.random() * (width - 200) + 100,
+                    y: n.isAnchor ? n.y : Math.random() * (height - 200) + 100,
+                    vx: 0, vy: 0
+                }));
+                setNodes(randomized);
+                setRelVectors(initialRelationsConfig); 
+                setEpoch(0);
+                setIsPlaying(false);
+            };
+
+            const getInferenceResults = useMemo(() => {
+                if (!selectedNodeId || mode !== 'inference') return null;
+                const h = nodes.find(n => n.id === selectedNodeId);
+                const r = relVectors[selectedRelId];
+                if (!h || !r) return null;
+                const predX = h.x + r.dx;
+                const predY = h.y + r.dy;
+                let candidates = nodes.filter(n => n.id !== h.id && !n.isAnchor && n.type !== 'Concept')
+                    .map(n => {
+                        const dx = n.x - predX; const dy = n.y - predY;
+                        const dist = Math.sqrt(dx*dx + dy*dy);
+                        const isValidType = n.type === r.validTail;
+                        return { ...n, dist, isValidType };
+                    });
+                candidates.sort((a, b) => a.dist - b.dist);
+                const groundTruth = triples.find(t => t.h === h.id && t.r === r.id);
+                const targetId = groundTruth?.t;
+                const rank = candidates.findIndex(c => c.id === targetId) + 1;
+                return { candidates, targetId, rank, predX, predY };
+            }, [nodes, relVectors, selectedNodeId, selectedRelId, mode, useFilter]);
+
+            return (
+                <div 
+                    className="flex flex-col h-screen"
+                    onMouseMove={handleMouseMove}
+                    onMouseUp={handleMouseUp}
+                >
+                    <div className="bg-white border-b px-6 py-4 flex flex-col md:flex-row gap-4 justify-between items-center shadow-sm z-20">
+                        <div className="flex items-center gap-4">
+                            <div className="bg-gradient-to-br from-indigo-600 to-purple-600 p-3 rounded-xl text-white shadow-lg">
+                                <Database size={28} />
+                            </div>
+                            <div>
+                                <h1 className="font-bold text-2xl text-slate-900 leading-tight">Ontology Embedding <span className="text-indigo-600">Demo</span></h1>
+                                <div className="flex items-center gap-3 text-sm text-slate-500 font-medium">
+                                    <span className="bg-slate-100 px-2 py-0.5 rounded border">Epoch: {epoch}</span>
+                                    <span className="flex items-center gap-1"><Info size={14}/> Dataset: DB100k+ (Simulated)</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 bg-slate-100 p-1.5 rounded-xl border border-slate-200">
+                            <button onClick={() => setMode('training')} className={`flex items-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold transition-all ${mode === 'training' ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800'}`}>
+                                <RefreshCw size={18} /> Training View
+                            </button>
+                            <button onClick={() => { setMode('inference'); setIsPlaying(false); }} className={`flex items-center gap-2 px-6 py-2.5 rounded-lg text-sm font-bold transition-all ${mode === 'inference' ? 'bg-white text-emerald-700 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800'}`}>
+                                <Target size={18} /> Inference View
+                            </button>
+                        </div>
+
+                        <div className="flex gap-2">
+                            <button onClick={handleReset} className="p-3 hover:bg-slate-100 rounded-xl text-slate-500 transition-colors tooltip" title="Reset Positions"><RefreshCw size={22} /></button>
+                            <button onClick={() => setIsPlaying(!isPlaying)} className={`px-8 py-3 rounded-xl font-bold text-white flex items-center gap-2 transition-all shadow-lg hover:scale-105 active:scale-95 ${isPlaying ? 'bg-amber-500 hover:bg-amber-600' : 'bg-indigo-600 hover:bg-indigo-700'}`}>
+                                {isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />} {isPlaying ? 'Pause' : 'Start Training'}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-1 overflow-hidden">
+                        <div className="w-96 bg-white border-r p-6 flex flex-col gap-6 z-10 overflow-y-auto shadow-[4px_0_24px_rgba(0,0,0,0.02)] custom-scrollbar">
+                            <div className="space-y-4">
+                                <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
+                                    <Shield size={14}/> Model Architecture
+                                </h3>
+                                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50">
+                                    <div className="flex justify-between items-center mb-1">
+                                        <span className="font-bold text-base text-slate-700">1. Naive TransE</span>
+                                        <span className="text-xs font-mono bg-slate-200 px-1.5 rounded text-slate-600">Baseline</span>
+                                    </div>
+                                    <p className="text-xs text-slate-500 leading-relaxed">Embeddings learned solely from triples (h,r,t). Prone to "hallucinating" invalid types.</p>
+                                </div>
+                                <div className={`group p-4 rounded-xl border-2 cursor-pointer transition-all ${useFilter ? 'border-emerald-500 bg-emerald-50/50' : 'border-slate-200 hover:border-emerald-200'}`} onClick={() => setUseFilter(!useFilter)}>
+                                    <div className="flex justify-between items-center mb-1">
+                                        <span className={`font-bold text-base ${useFilter ? 'text-emerald-700' : 'text-slate-700'}`}>2. Ontology Filter</span>
+                                        {useFilter ? <CheckCircle2 size={20} className="text-emerald-600"/> : <div className="w-5 h-5 rounded-full border-2 border-slate-300"/>}
+                                    </div>
+                                    <p className="text-xs text-slate-500 leading-relaxed">Post-processing step. Discard predictions that violate domain/range constraints. <span className="font-semibold text-emerald-600">{useFilter ? '(Active)' : '(Inactive)'}</span></p>
+                                </div>
+                                <div className={`group p-4 rounded-xl border-2 cursor-pointer transition-all ${useJOIE ? 'border-indigo-500 bg-indigo-50/50' : 'border-slate-200 hover:border-indigo-200'}`} onClick={() => setUseJOIE(!useJOIE)}>
+                                    <div className="flex justify-between items-center mb-1">
+                                        <span className={`font-bold text-base ${useJOIE ? 'text-indigo-700' : 'text-slate-700'}`}>3. JOIE (Joint)</span>
+                                        {useJOIE ? <Anchor size={20} className="text-indigo-600"/> : <div className="w-5 h-5 rounded-full border-2 border-slate-300"/>}
+                                    </div>
+                                    <p className="text-xs text-slate-500 leading-relaxed">Jointly embeds instance view and ontology view. Structures the space during training. <span className="font-semibold text-indigo-600">{useJOIE ? '(Active)' : '(Inactive)'}</span></p>
+                                </div>
+                            </div>
+
+                            {mode === 'inference' && getInferenceResults && (
+                                <div className="flex-1 flex flex-col animate-in slide-in-from-left-4 duration-300">
+                                    <div className="h-px bg-slate-200 my-4"></div>
+                                    <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2 mb-3"><BarChart3 size={14}/> Top Candidates</h3>
+                                    {getInferenceResults.targetId ? (
+                                        <div className="bg-slate-900 text-white rounded-xl p-4 shadow-lg mb-4 ring-1 ring-slate-900/10">
+                                            <div className="flex justify-between items-center mb-3 border-b border-slate-700 pb-2">
+                                                <span className="text-xs text-slate-400 font-medium">GROUND TRUTH</span>
+                                                <span className="font-bold text-emerald-400 text-sm">{nodes.find(n=>n.id===getInferenceResults.targetId)?.label}</span>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-4">
+                                                <div className="bg-slate-800/50 p-2 rounded-lg text-center">
+                                                    <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">Rank</div>
+                                                    <div className={`text-2xl font-mono font-bold ${getInferenceResults.rank === 1 ? 'text-emerald-400' : 'text-amber-400'}`}>{getInferenceResults.rank}</div>
+                                                </div>
+                                                <div className="bg-slate-800/50 p-2 rounded-lg text-center">
+                                                    <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">MRR</div>
+                                                    <div className="text-2xl font-mono font-bold text-blue-400">{(1/getInferenceResults.rank).toFixed(2)}</div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ) : <div className="p-3 bg-amber-50 text-amber-800 text-xs rounded-lg border border-amber-200 mb-4">Select a node to query.</div>}
+                                    <div className="flex-1 overflow-y-auto pr-2 space-y-2 custom-scrollbar">
+                                        {getInferenceResults.candidates.slice(0, 8).map((cand, idx) => {
+                                            const isInvalid = useFilter && !cand.isValidType;
+                                            const isTarget = cand.id === getInferenceResults.targetId;
+                                            return (
+                                                <div key={cand.id} className={`relative flex justify-between items-center p-3 rounded-lg text-sm border transition-all ${isTarget ? 'bg-emerald-50 border-emerald-300 ring-1 ring-emerald-200' : 'bg-white border-slate-100 hover:border-slate-300'} ${isInvalid ? 'opacity-50 grayscale bg-slate-50' : ''}`}>
+                                                    <div className="flex items-center gap-3">
+                                                        <span className={`font-mono font-bold w-6 text-center ${isTarget ? 'text-emerald-600' : 'text-slate-400'}`}>#{idx+1}</span>
+                                                        <div>
+                                                            <span className={`font-medium ${isTarget ? 'text-emerald-900' : 'text-slate-700'}`}>{cand.label}</span>
+                                                            <div className="text-[10px] text-slate-400 uppercase">{cand.type}</div>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        {isInvalid && <div className="flex items-center gap-1 text-red-500 text-[10px] font-bold border border-red-200 px-1.5 py-0.5 rounded bg-red-50"><XCircle size={10}/> INVALID</div>}
+                                                        <span className="font-mono text-slate-400 text-xs">{Math.round(cand.dist)}</span>
+                                                    </div>
+                                                    {isInvalid && <div className="absolute inset-0 border border-red-400 rounded-lg pointer-events-none opacity-20 bg-red-100"></div>}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        <div className="flex-1 relative bg-slate-50 overflow-hidden cursor-crosshair">
+                            {mode === 'inference' && (
+                                <div className="absolute top-6 left-6 z-10 flex flex-col gap-2 animate-in fade-in slide-in-from-top-4 pointer-events-none">
+                                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider pl-1">Select Relation Query</span>
+                                    <div className="flex gap-2 pointer-events-auto">
+                                        {relVectors.map(r => (
+                                            <button key={r.id} onClick={() => setSelectedRelId(r.id)} className={`px-4 py-2 rounded-lg shadow-sm text-sm font-bold border-2 transition-all ${selectedRelId === r.id ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-white hover:border-slate-200'}`}>
+                                                <span className="opacity-50 mr-2">?</span>{r.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="absolute top-6 right-6 pointer-events-none bg-white/95 backdrop-blur shadow-lg p-4 rounded-xl border border-slate-200 text-sm z-10 hidden md:block w-48">
+                                <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3">Entity Types</h4>
+                                <div className="space-y-2">
+                                    <div className="flex items-center gap-3"><div className="w-3 h-3 rounded-full bg-blue-500 shadow-sm"></div> <span className="text-slate-600 font-medium">City</span></div>
+                                    <div className="flex items-center gap-3"><div className="w-3 h-3 rounded-full bg-red-500 shadow-sm"></div> <span className="text-slate-600 font-medium">Country</span></div>
+                                    <div className="flex items-center gap-3"><div className="w-3 h-3 rounded-full bg-emerald-500 shadow-sm"></div> <span className="text-slate-600 font-medium">Continent</span></div>
+                                    <div className="flex items-center gap-3"><div className="w-3 h-3 rounded-full bg-slate-800 shadow-sm"></div> <span className="text-slate-600 font-medium">Planet (Distractor)</span></div>
+                                    {useJOIE && <div className="flex items-center gap-3 mt-2 pt-2 border-t border-slate-100"><div className="w-3 h-3 rotate-45 border-2 border-slate-800"></div> <span className="text-slate-900 font-bold">Anchor Concept</span></div>}
+                                </div>
+                                <div className="mt-4 pt-3 border-t border-slate-100 text-[10px] text-slate-400 italic">Tip: Drag any node (including squares) to fix layout clumping.</div>
+                            </div>
+
+                            {/* NEW: Vector Monitor Panel */}
+                            <div className="absolute bottom-6 right-6 pointer-events-none bg-white/95 backdrop-blur shadow-lg p-4 rounded-xl border border-slate-200 text-sm z-10 w-56 animate-in slide-in-from-bottom-4">
+                                <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3 flex items-center gap-2"><Target size={12}/> Net Relation Vectors</h4>
+                                <div className="flex justify-center bg-slate-50 rounded-full border border-slate-100 mb-3">
+                                    <svg width="140" height="140" viewBox="-80 -80 160 160" className="overflow-visible">
+                                        {/* Crosshair */}
+                                        <line x1="-80" y1="0" x2="80" y2="0" stroke="#cbd5e1" strokeWidth="1" strokeDasharray="3,3" />
+                                        <line x1="0" y1="-80" x2="0" y2="80" stroke="#cbd5e1" strokeWidth="1" strokeDasharray="3,3" />
+                                        <circle cx="0" cy="0" r="2" fill="#94a3b8" />
+                                        
+                                        {/* Dynamic Vectors */}
+                                        {relVectors.map(r => {
+                                            // Calculate scaling factor
+                                            // The visual radius is roughly 75px (circle in viewBox -80 to 80)
+                                            // Calculate current length of vector
+                                            const len = Math.sqrt(r.dx*r.dx + r.dy*r.dy);
+                                            // Determine scale to fit: 
+                                            // If length < 75, we can use 1.0 (or a smaller base scale if desired). 
+                                            // If length > 75, we MUST scale down to fit 75.
+                                            // Let's use a base visual scale factor, e.g., 0.5 to show 'growth', 
+                                            // but clamp it so the visual length never exceeds 75.
+                                            
+                                            // Logic: 
+                                            // visual_len = real_len * base_scale
+                                            // if visual_len > max_radius, then use max_radius
+                                            
+                                            const maxRadius = 75;
+                                            const baseScale = 0.5; // Start showing them at half size so they can grow
+                                            let visualScale = baseScale;
+                                            
+                                            if (len * baseScale > maxRadius) {
+                                                visualScale = maxRadius / len;
+                                            }
+
+                                            return (
+                                            <g key={r.id}>
+                                                <defs>
+                                                    <marker id={`vec-arrow-${r.id}`} markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                                                        <path d="M0,0 L6,3 L0,6" fill={r.color} />
+                                                    </marker>
+                                                </defs>
+                                                <line 
+                                                    x1="0" y1="0" 
+                                                    x2={r.dx * visualScale} 
+                                                    y2={r.dy * visualScale} 
+                                                    stroke={r.color} 
+                                                    strokeWidth="3" 
+                                                    markerEnd={`url(#vec-arrow-${r.id})`}
+                                                    opacity="0.8"
+                                                />
+                                            </g>
+                                        )})}
+                                    </svg>
+                                </div>
+                                <div className="space-y-1.5">
+                                    {relVectors.map(r => (
+                                        <div key={r.id} className="flex justify-between items-center text-[10px] font-mono">
+                                            <div className="flex items-center gap-1.5">
+                                                <div className="w-2 h-2 rounded-full" style={{backgroundColor: r.color}}></div>
+                                                <span className="font-semibold text-slate-600">{r.label}</span>
+                                            </div>
+                                            <span className="text-slate-400">[{Math.round(r.dx)}, {Math.round(r.dy)}]</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <svg ref={svgRef} viewBox={`0 0 ${width} ${height}`} className="w-full h-full select-none">
+                                <defs>
+                                    <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="28" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#94a3b8" /></marker>
+                                    <marker id="arrow-pred" markerWidth="12" markerHeight="9" refX="11" refY="4.5" orient="auto"><polygon points="0 0, 12 4.5, 0 9" fill={relVectors[selectedRelId]?.color || '#333'} /></marker>
+                                    <marker id="arrow-ghost" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fillOpacity="0.4" fill={relVectors[0].color} /></marker>
+                                    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+                                        <feGaussianBlur stdDeviation="3" result="blur" />
+                                        <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                                    </filter>
+                                    <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M 60 0 L 0 0 0 60" fill="none" stroke="#e2e8f0" strokeWidth="1.5" /></pattern>
+                                </defs>
+                                
+                                <rect width="100%" height="100%" fill="url(#grid)" />
+
+                                {useJOIE && ontologyLinks.map((link, i) => {
+                                    const inst = nodes.find(n => n.id === link.i);
+                                    const conc = nodes.find(n => n.id === link.c);
+                                    if (!inst || !conc) return null;
+                                    return (
+                                        <g key={`tether-${i}`}>
+                                            <line x1={inst.x} y1={inst.y} x2={conc.x} y2={conc.y} stroke={inst.type === 'City' ? '#3b82f6' : '#ef4444'} strokeWidth="2" strokeDasharray="6,4" opacity="0.3" />
+                                            {isPlaying && <circle r="2" fill={inst.type === 'City' ? '#3b82f6' : '#ef4444'} opacity="0.6">
+                                                <animateMotion dur="1.5s" repeatCount="indefinite" path={`M${inst.x},${inst.y} L${conc.x},${conc.y}`} />
+                                            </circle>}
+                                        </g>
+                                    );
+                                })}
+
+                                {mode === 'training' && triples.map((t, i) => {
+                                    const h = nodes.find(n => n.id === t.h);
+                                    const tail = nodes.find(n => n.id === t.t);
+                                    const rel = relVectors[t.r]; 
+                                    if (!h || !tail || !rel) return null;
+                                    const targetX = h.x + rel.dx; const targetY = h.y + rel.dy;
+                                    return (
+                                        <g key={`edge-${i}`}>
+                                            <line x1={h.x} y1={h.y} x2={tail.x} y2={tail.y} stroke={rel.color} strokeWidth="1.5" opacity="0.15" />
+                                            {showLearning && (
+                                                <g>
+                                                    <line x1={h.x} y1={h.y} x2={targetX} y2={targetY} stroke={rel.color} strokeWidth="3" opacity="0.2" markerEnd="url(#arrow-ghost)" />
+                                                    <text x={(h.x+targetX)/2} y={(h.y+targetY)/2} fill={rel.color} opacity="0.5" fontSize="10" fontStyle="italic" textAnchor="middle">{rel.label}</text>
+                                                </g>
+                                            )}
+                                        </g>
+                                    );
+                                })}
+
+                                {mode === 'inference' && getInferenceResults && (() => {
+                                    const h = nodes.find(n => n.id === selectedNodeId);
+                                    const r = relVectors[selectedRelId];
+                                    if(!h || !r) return null;
+                                    const { predX, predY } = getInferenceResults;
+                                    return (
+                                        <g>
+                                            <line x1={h.x} y1={h.y} x2={predX} y2={predY} stroke={r.color} strokeWidth="4" markerEnd="url(#arrow-pred)" className="drop-shadow-md" />
+                                            <circle cx={predX} cy={predY} r="40" fill={r.color} opacity="0.15" className="animate-pulse" stroke={r.color} strokeWidth="1" strokeDasharray="4,4"/>
+                                            <text x={predX} y={predY - 50} textAnchor="middle" fill={r.color} fontWeight="bold" fontSize="12" className="bg-white">PREDICTED REGION</text>
+                                            {getInferenceResults.candidates.slice(0, 5).map((cand, idx) => {
+                                                const isInvalid = useFilter && !cand.isValidType;
+                                                return (
+                                                    <g key={`conn-${cand.id}`} opacity={isInvalid ? 0.2 : 0.6}>
+                                                        <line x1={predX} y1={predY} x2={cand.x} y2={cand.y} stroke={cand.id === getInferenceResults.targetId ? '#10b981' : '#94a3b8'} strokeWidth={cand.id === getInferenceResults.targetId ? 2 : 1} strokeDasharray="5,5" />
+                                                    </g>
+                                                );
+                                            })}
+                                        </g>
+                                    )
+                                })()}
+
+                                {nodes.map(node => {
+                                    const isSelected = selectedNodeId === node.id;
+                                    const isAnchor = node.isAnchor;
+                                    const isDragging = draggingId === node.id;
+                                    let fill = node.type === 'City' ? '#3b82f6' : node.type === 'Country' ? '#ef4444' : node.type === 'Continent' ? '#10b981' : '#334155';
+                                    if (node.type === 'Concept') fill = '#1e293b';
+                                    let opacity = 1;
+                                    let isInvalid = false;
+                                    if (mode === 'inference' && getInferenceResults && !isSelected && !isAnchor) {
+                                         const inRanking = getInferenceResults.candidates.find(r => r.id === node.id);
+                                         if (useFilter && inRanking && !inRanking.isValidType) {
+                                            opacity = 0.3; isInvalid = true;
+                                         }
+                                    }
+                                    if (!useJOIE && isAnchor) opacity = 0; 
+                                    if (isDragging) opacity = 1;
+
+                                    return (
+                                        <g key={node.id} transform={`translate(${node.x},${node.y})`} onMouseDown={(e) => handleMouseDown(e, node.id)} className="cursor-pointer transition-all duration-75 ease-out" style={{ opacity, cursor: isDragging ? 'grabbing' : 'grab' }}>
+                                            {isAnchor && (
+                                                <g>
+                                                    <circle r="30" fill="none" stroke={fill} strokeWidth="1" strokeDasharray="4,2" opacity="0.5" className="animate-spin-slow" />
+                                                    <rect x="-14" y="-14" width="28" height="28" fill={fill} rx="6" className={`shadow-sm ${isDragging ? 'stroke-white stroke-2' : ''}`} />
+                                                    <text y={45} textAnchor="middle" className="text-[10px] font-bold fill-slate-400 uppercase tracking-widest pointer-events-none select-none">{node.label}</text>
+                                                </g>
+                                            )}
+                                            {!isAnchor && (
+                                                <g className="group">
+                                                    {isSelected && <circle r="28" fill={fill} opacity="0.2" className="animate-ping" />}
+                                                    <circle r={isSelected ? 20 : 14} fill={fill} stroke="white" strokeWidth="3" className={`shadow-lg drop-shadow-md transition-all ${isDragging ? 'scale-110' : ''}`} />
+                                                    <text y={32} textAnchor="middle" className={`text-xs font-bold pointer-events-none select-none transition-colors ${isSelected ? 'fill-slate-900 scale-110' : 'fill-slate-500'}`} style={{textShadow: '0 2px 4px white'}}>{node.label}</text>
+                                                    {isInvalid && (
+                                                        <g transform="translate(10, -10)">
+                                                            <circle r="8" fill="#fee2e2" stroke="#ef4444" strokeWidth="1.5"/>
+                                                            <line x1="-3" y1="-3" x2="3" y2="3" stroke="#ef4444" strokeWidth="1.5"/>
+                                                            <line x1="3" y1="-3" x2="-3" y2="3" stroke="#ef4444" strokeWidth="1.5"/>
+                                                        </g>
+                                                    )}
+                                                </g>
+                                            )}
+                                        </g>
+                                    );
+                                })}
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
